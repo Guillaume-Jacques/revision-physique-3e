@@ -133,7 +133,8 @@ Deno.serve(async (req) => {
       if (!c.cron_secret || req.headers.get('x-cron') !== c.cron_secret) return json({ error: 'auth' }, 401);
       const kid = await apnsKeyId(), devs = await adminDevices();
       if (!kid || !devs.length) return json({ ok: true, sent: 0, reason: !kid ? 'no_key' : 'no_device' });
-      const res = await apnsSend(devs, '👋 Nouveau parent inscrit', `${String(body.email || 'Un parent')} vient de créer son espace dans Je révise.`, kid);
+      const via = body.source ? ` (${String(body.source)})` : '';
+      const res = await apnsSend(devs, '👋 Nouveau parent inscrit', `${String(body.email || 'Un parent')} vient de créer son espace dans Je révise${via}.`, kid);
       if (res.gone.length) await fetch(`${SB}/rest/v1/rv_apns?device=in.(${res.gone.map((g) => `"${g}"`).join(',')})`, { method: 'DELETE', headers: H });
       return json({ ok: true, sent: res.sent, errors: res.errs });
     }

@@ -63,6 +63,14 @@ function addAcct(a) {
   ACCTS.push(a); saveAccts(); useAcct(a); UNLOCKED = true; boot();
 }
 let UNLOCKED = false; // sur un appareil à plusieurs profils, choix du profil (et code de l'enfant) à chaque ouverture
+/* Origine d'une inscription : canal (store_ios, store_android, ecran, web) + « via » (lien d'un ami ou ?src=…) */
+function signupSource() {
+  let c = 'web';
+  if (isNativeApp()) c = window.Capacitor.getPlatform() === 'android' ? 'store_android' : 'store_ios';
+  else if (isStandalone()) c = 'ecran';
+  const via = LS.get('rv_via', null);
+  return via ? `${c}+${via}` : c;
+}
 function deviceLabel() {
   const u = navigator.userAgent || '';
   if (/iPad/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1)) return 'iPad';
@@ -537,7 +545,7 @@ function screenMailSent(email) {
     if (c.length !== 6) { m.style.color = 'var(--bad)'; m.textContent = 'Le code fait 6 chiffres.'; return; }
     b.disabled = true; m.style.color = 'var(--muted)'; m.textContent = 'Vérification…';
     try {
-      const r = await rpc('rv_magic_code', { p_email: email, p_code: c, p_label: deviceLabel() });
+      const r = await rpc('rv_magic_code', { p_email: email, p_code: c, p_label: deviceLabel(), p_source: signupSource() });
       if (r.token) return addAcct({ token: r.token, role: 'parent', name: 'Espace parent', pin: false });
       b.disabled = false; m.style.color = 'var(--bad)';
       m.textContent = { bad_code: 'Code incorrect, vérifie et réessaie.', locked: 'Trop d’essais. Demande un nouvel e-mail ci-dessous.', no_code: 'Ce code a expiré ou a déjà servi. Demande un nouvel e-mail ci-dessous.', bad_invite: 'Ce code d’invitation n’est plus valable.' }[r.error] || 'Connexion impossible. Demande un nouvel e-mail.';
@@ -555,7 +563,7 @@ async function handleLink(h) {
   const [k, v] = [h.slice(1, 2), h.slice(3)];
   try {
     if (k === 'm') {
-      const r = await rpc('rv_magic_use', { p_token: v, p_label: deviceLabel() });
+      const r = await rpc('rv_magic_use', { p_token: v, p_label: deviceLabel(), p_source: signupSource() });
       if (r.token) return addAcct({ token: r.token, role: 'parent', name: 'Espace parent', pin: false });
       return screenParentLogin({ err: { old_link: 'Ce lien a expiré. Demande-en un nouveau ci-dessous.', used_link: 'Ce lien a déjà servi. Demande-en un nouveau ci-dessous.' }[r.error] || 'Ce lien ne fonctionne pas. Demande-en un nouveau ci-dessous.' });
     }
@@ -1836,6 +1844,16 @@ let ADM = null, ADM_AT = 0;
 function tabAdmin() {
   return `<div class="ptitle"><h1>L’appli en chiffres</h1></div><div id="admbox">${ADM ? admHtml(ADM) : '<p class="center muted">Chargement…</p>'}</div>`;
 }
+const SRC_NAMES = { store_ios: '📱 App Store (iPhone)', store_android: '🤖 Google Play', ecran: '🏠 Appli web installée', web: '🌐 Site web', inconnu: '❔ Avant le suivi (15/11)' };
+function srcHtml(a) {
+  const s = a.sources || [], v = a.vias || [];
+  if (!s.length) return '';
+  return `<div class="card stack"><h2>🧭 D’où viennent les inscriptions</h2>
+    ${s.map((x) => `<div class="row between"><span>${SRC_NAMES[x.canal] || esc(x.canal)}</span><b>${x.n}${x.n7 ? ` <span class="small muted">(+${x.n7} en 7 j)</span>` : ''}</b></div>`).join('')}
+    ${v.length ? `<p class="small muted" style="margin:0">Dont : ${v.map((x) => `${x.via === 'ami' ? 'lien d’un ami' : '« ' + esc(x.via) + ' »'} ${x.n}`).join(', ')}</p>` : ''}
+    <p class="small muted" style="margin:0">L’origine est notée depuis le 15/11 au moment où le parent tape son code. Pour suivre une campagne, ajoute <b>?src=nom</b> au lien (ex. physique.guillaumejacques.fr/?src=whatsapp).</p>
+  </div>`;
+}
 function admHtml(a) {
   const k = (l, v, d) => `<div class="kpi"><span class="small muted">${l}</span><b>${v}</b><span class="small muted">${d}</span></div>`;
   const d = (t) => t ? new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '—';
@@ -1843,6 +1861,7 @@ function admHtml(a) {
       ${k('Parents inscrits', a.families, `+${a.families_7} cette semaine`)}
       ${k('Parents venus (7 j)', a.parents_seen_7, 'ont ouvert leur espace')}
     </div></div>
+    ${srcHtml(a)}
     <div class="card stack"><h2>🎒 Élèves</h2><div class="kpis two">
       ${k('Enfants créés', a.children, `${a.children_linked} avec l’appli ouverte`)}
       ${k('Actifs aujourd’hui', a.active_today, 'ont fait au moins 1 exercice')}
@@ -1851,7 +1870,7 @@ function admHtml(a) {
     </div></div>
     <div class="card stack"><h2>📋 Familles inscrites</h2>
       ${(a.list || []).length ? `<div class="admfam">${a.list.filter((f) => f.email !== 'contact+applereview@guillaumejacques.fr').map((f) => `<div class="admf"><b class="admm">${esc(f.email)}</b>
-        <span class="small muted">Inscrit le ${d(f.created)} • ${f.kids} enfant${f.kids > 1 ? 's' : ''}</span>
+        <span class="small muted">Inscrit le ${d(f.created)} • ${f.kids} enfant${f.kids > 1 ? 's' : ''} • ${f.source ? 'via ' + esc(f.source) : 'origine inconnue'}</span>
         <span class="small">${f.ex7} exercice${f.ex7 > 1 ? 's' : ''} sur 7 jours • dernier : ${d(f.last_ex)}</span></div>`).join('')}</div>` : '<p class="muted small">Aucune famille pour l’instant.</p>'}
       <p class="small muted" style="margin:0">Visible par toi seul. Le compte « test élève » n’est pas compté ; le compte de démonstration Apple n’apparaît pas dans la liste.</p>
     </div>`;
@@ -2365,6 +2384,8 @@ function mergeCopies() {
 }
 async function boot() {
   const h = location.hash;
+  try { const q = new URLSearchParams(location.search).get('src'); if (q && /^[a-z0-9_-]{1,30}$/i.test(q)) LS.set('rv_via', q.toLowerCase()); } catch (e) {}
+  if (h === '#ami' && !LS.get('rv_via', null)) LS.set('rv_via', 'ami');
   if (/^#[mj]=[0-9a-f-]{36}$/i.test(h)) { history.replaceState(null, '', location.pathname); return handleLink(h); }
   if (h === '#ami') { history.replaceState(null, '', location.pathname); if (!ACCTS.length) return screenFriend(); }
   if (!ACCTS.length) return screenLanding();

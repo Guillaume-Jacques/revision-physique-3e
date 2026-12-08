@@ -30,6 +30,8 @@ const ERR: Record<string, string> = {
   phSens: 'lit le pH à l’envers (pH bas = très acide)', dilution: 'se trompe sur l’effet d’une dilution sur le pH',
   isotope: 'confond ce qui change entre deux isotopes (les neutrons)', chargeIon: 'compte mal les charges en excès d’un ion',
   formIon: 'écrit mal la formule d’un ion', rayonDiam: 'prend le rayon d’un atome pour son diamètre',
+  chargeC: 'calcule mal la charge d’un ion en coulombs', ordreIons: 'écrit l’ion négatif en premier dans une formule de solution',
+  equilib: 'n’équilibre pas la formule d’une solution ionique', symbole: 'écrit mal un symbole chimique', ordrePlan: 'se trompe dans l’ordre ou le type des planètes',
 };
 
 async function rpc(fn: string, args: Record<string, unknown>) {
